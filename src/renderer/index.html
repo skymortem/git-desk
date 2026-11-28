@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>Git Desk</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="titlebar"></header>
+
+    <main class="app">
+      <section class="repo-bar">
+        <button id="repo-btn" class="repo" title="Выбрать локальный git-репозиторий">
+          <span class="repo-label">Репозиторий</span>
+          <span class="repo-path" id="repo-path">не выбран</span>
+        </button>
+        <div class="base-info" id="base-info"></div>
+        <div class="bar-actions">
+          <button id="fetch" class="secondary" title="git fetch --all --prune (с SSH-ключом, если он задан)">Fetch</button>
+          <button id="refresh" class="secondary">Обновить</button>
+          <button id="gitlab-toggle" class="ghost">GitLab…</button>
+        </div>
+      </section>
+
+      <section id="gitlab-panel" class="gitlab" hidden>
+        <div class="gitlab-head">
+          <h2>Клонировать с GitLab по SSH-ключу</h2>
+          <button id="gitlab-close" class="ghost small">Скрыть</button>
+        </div>
+        <label class="field">
+          <span>SSH-адрес репозитория</span>
+          <input id="gitlab-url" type="text" spellcheck="false" placeholder="git@gitlab.example.com:group/project.git" />
+        </label>
+        <label class="field">
+          <span>Приватный ключ</span>
+          <span class="field-row">
+            <input id="ssh-key" type="text" spellcheck="false" placeholder="~/.ssh/id_ed25519" />
+            <button id="pick-key" class="ghost">Выбрать…</button>
+          </span>
+        </label>
+        <label class="field">
+          <span>Папка для клонирования</span>
+          <span class="field-row">
+            <input id="clone-dest" type="text" spellcheck="false" placeholder="например, ~/Projects/project" />
+            <button id="pick-dest" class="ghost">Выбрать…</button>
+          </span>
+        </label>
+        <div class="actions">
+          <button id="gitlab-test" class="secondary">Проверить связь</button>
+          <button id="gitlab-clone" class="primary">Клонировать и открыть</button>
+        </div>
+        <p class="hint" id="gitlab-hint">Ключ передаётся только в git через GIT_SSH_COMMAND; парольная фраза ключа должна быть в ssh-agent.</p>
+        <pre class="log" id="gitlab-log" hidden></pre>
+      </section>
+
+      <section class="content">
+        <div class="list-pane">
+          <div class="list-head">
+            <span>Ветка</span>
+            <span>Последний коммит</span>
+          </div>
+          <div id="branches" class="branches"></div>
+          <p id="empty" class="empty">Репозиторий не выбран — нажмите на путь слева сверху.</p>
+        </div>
+
+        <aside class="detail" id="detail">
+          <p class="detail-empty">Выберите ветку, чтобы увидеть расхождения с develop.</p>
+        </aside>
+      </section>
+
+      <footer class="legend">
+        <span class="legend-item"><i class="dot equal"></i>совпадает с develop</span>
+        <span class="legend-item"><i class="dot develop-ahead"></i>develop ушёл вперёд</span>
+        <span class="legend-item"><i class="dot release-ahead"></i>в release есть свои коммиты</span>
+        <span class="legend-item"><i class="dot diverged"></i>расхождения в обе стороны</span>
+      </footer>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>

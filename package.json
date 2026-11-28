@@ -1,0 +1,18 @@
+{
+  "name": "git-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Десктоп-оболочка для локального git: ветки release*, дата коммита и расхождения с develop",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "start": "node build.mjs && electron .",
+    "build": "node build.mjs",
+    "test": "npx esbuild scripts/git-test.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/git-test.mjs --log-level=warning && node dist/git-test.mjs",
+    "fixture": "bash scripts/make-fixture.sh"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "esbuild": "^0.24.0"
+  }
+}
