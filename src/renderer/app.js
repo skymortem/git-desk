@@ -304,7 +304,6 @@ function gitlabFields() {
   return {
     url: el('gitlab-url').value.trim(),
     key: el('ssh-key').value.trim(),
-    dest: el('clone-dest').value.trim(),
   };
 }
 
@@ -322,39 +321,6 @@ async function testGitlab() {
   }
 }
 
-async function cloneGitlab() {
-  const { url, key, dest } = gitlabFields();
-  if (!url || !dest) {
-    el('gitlab-hint').textContent = 'Заполните адрес репозитория и папку для клонирования.';
-    return;
-  }
-  await api.settings.save({ gitlabUrl: url, sshKey: key });
-  el('gitlab-log').textContent = '';
-  el('gitlab-log').hidden = false;
-  const button = el('gitlab-clone');
-  button.disabled = true;
-  el('gitlab-test').disabled = true;
-  el('gitlab-mirror').disabled = true;
-  el('gitlab-hint').textContent = 'Клонирую…';
-  try {
-    const result = await api.gitlab.clone(url, key, dest);
-    if (result.ok) {
-      el('gitlab-hint').textContent = `Готово: ${result.root}`;
-      state.path = result.root;
-      state.selected = null;
-      await api.settings.save({ repo: result.root });
-      el('gitlab-panel').hidden = true;
-      await refresh();
-    } else {
-      el('gitlab-hint').textContent = `Ошибка клонирования: ${result.error}`;
-    }
-  } finally {
-    button.disabled = false;
-    el('gitlab-test').disabled = false;
-    el('gitlab-mirror').disabled = false;
-  }
-}
-
 /** Только чтение: история и ветки в bare-кэш приложения, без рабочей копии и без папки для клона. */
 async function mirrorGitlab() {
   const { url, key } = gitlabFields();
@@ -366,7 +332,7 @@ async function mirrorGitlab() {
   const log = el('gitlab-log');
   log.textContent = '';
   log.hidden = false;
-  const buttons = [el('gitlab-mirror'), el('gitlab-clone'), el('gitlab-test')];
+  const buttons = [el('gitlab-mirror'), el('gitlab-test')];
   for (const button of buttons) button.disabled = true;
   el('gitlab-hint').textContent = 'Скачиваю историю в кэш приложения (без рабочей копии)…';
   try {
@@ -414,21 +380,14 @@ async function init() {
       await api.settings.save({ sshKey: file });
     }
   });
-  el('pick-dest').addEventListener('click', async () => {
-    const dir = await api.pickFolder('Куда клонировать репозиторий');
-    if (dir) el('clone-dest').value = dir;
-  });
   el('gitlab-test').addEventListener('click', () => void testGitlab());
   el('gitlab-mirror').addEventListener('click', () => void mirrorGitlab());
-  el('gitlab-clone').addEventListener('click', () => void cloneGitlab());
   el('gitlab-url').addEventListener('change', () => void api.settings.save({ gitlabUrl: el('gitlab-url').value.trim() }));
   el('ssh-key').addEventListener('change', () => void api.settings.save({ sshKey: el('ssh-key').value.trim() }));
 
   api.onGitlab((event) => {
     if (event?.type === 'line') logLine(event.text);
-    else if (event?.type === 'done') {
-      logLine(event.mode === 'mirror' ? `→ кэш только для чтения: ${event.root}` : `→ клонировано в ${event.root}`);
-    }
+    else if (event?.type === 'done') logLine(`→ кэш только для чтения: ${event.root}`);
   });
 
   window.addEventListener('focus', () => {

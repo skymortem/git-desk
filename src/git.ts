@@ -1,5 +1,5 @@
 /**
- * Вся работа с git. Только чтение и клон: пуши, мержи, переключения ветвей приложение не делает.
+ * Вся работа с git. Только чтение: пуши, мержи, переключения ветвей и рабочая копия приложению не нужны.
  * Вынесено из main.ts, чтобы проверялось без Electron.
  */
 import { execFile, spawn } from 'node:child_process';
@@ -343,37 +343,7 @@ function lastLines(text: string, count = 6): string {
   return lines.slice(-count).join('\n');
 }
 
-/** Клон по SSH-ключу с потоком прогресса в колбэк. */
-export function cloneRepo(
-  url: string,
-  dest: string,
-  key: string,
-  onLine: (text: string) => void,
-): Promise<{ ok: boolean; root?: string; error?: string }> {
-  return new Promise((resolve) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-    if (key) env.GIT_SSH_COMMAND = sshCommand(key);
-    const child = spawn('git', ['clone', '--progress', url, dest], { env });
-    let stderr = '';
-    const pump = (chunk: Buffer): void => {
-      const text = chunk.toString('utf8');
-      stderr += text;
-      for (const line of text.split(/[\r\n]+/)) {
-        const trimmed = line.trim();
-        if (trimmed) onLine(trimmed);
-      }
-    };
-    child.stdout.on('data', pump);
-    child.stderr.on('data', pump);
-    child.on('error', (error) => resolve({ ok: false, error: error.message }));
-    child.on('close', (code) => {
-      if (code === 0) resolve({ ok: true, root: dest });
-      else resolve({ ok: false, error: lastLines(stderr) || `git clone завершился с кодом ${code}` });
-    });
-  });
-}
-
-/** Запуск git с построчным потоком вывода (прогресс клона/фетча). */
+/** Запуск git с построчным потоком вывода (прогресс фетча). */
 function runStreaming(
   args: string[],
   cwd: string,

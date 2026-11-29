@@ -119,7 +119,6 @@ button.small { padding: 5px 10px; font-size: 12.5px; }
 
 .field { display: block; }
 .field > span:first-child { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
-.field .opt { font-style: normal; color: #5f6a75; }
 .field-row { display: flex; gap: 8px; }
 
 input[type="text"] {

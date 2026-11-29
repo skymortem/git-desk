@@ -1,12 +1,12 @@
 /**
- * Main-процесс: окно, настройки и мост к git. Вся работа с git — в ./git: только чтение и клон по
- * SSH-ключу, пуши и мержи приложение не делает.
+ * Main-процесс: окно, настройки и мост к git. Вся работа с git — в ./git: только чтение, в том числе
+ * bare-кэш удалённого репозитория по SSH-ключу; пуши, мержи и рабочую копию приложение не делает.
  */
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { branchCommits, checkRepo, cloneRepo, fetchAll, listBranches, lsRemote, mirrorRepo } from './git';
+import { branchCommits, checkRepo, fetchAll, listBranches, lsRemote, mirrorRepo } from './git';
 
 interface Settings {
   repo: string;
@@ -171,22 +171,6 @@ ipcMain.handle('gitlab:mirror', async (_event, payload: { url: string; key: stri
     win?.webContents.send('gitlab:event', { type: 'line', text: line }),
   );
   if (result.ok) win?.webContents.send('gitlab:event', { type: 'done', root: result.root, mode: 'mirror' });
-  return result;
-});
-
-ipcMain.handle('gitlab:clone', async (_event, payload: { url: string; key: string; dest: string }) => {
-  const url = (payload?.url ?? '').trim();
-  const dest = (payload?.dest ?? '').trim();
-  const key = payload?.key ?? '';
-  if (!url) return { ok: false, error: 'не задан адрес репозитория' };
-  if (!dest) return { ok: false, error: 'не задана папка для клонирования' };
-  if (existsSync(dest) && existsSync(join(dest, '.git'))) {
-    // Папка уже репозиторий — не клонируем, а обновляем.
-    const fetched = await fetchAll(dest, key);
-    return fetched.ok ? { ok: true, root: dest, reused: true } : { ok: false, error: fetched.error };
-  }
-  const result = await cloneRepo(url, dest, key, (line) => win?.webContents.send('gitlab:event', { type: 'line', text: line }));
-  if (result.ok) win?.webContents.send('gitlab:event', { type: 'done', root: result.root });
   return result;
 });
 

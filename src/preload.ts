@@ -15,7 +15,6 @@ const api = {
   },
   gitlab: {
     test: (url: string, key: string) => ipcRenderer.invoke('gitlab:test', { url, key }),
-    clone: (url: string, key: string, dest: string) => ipcRenderer.invoke('gitlab:clone', { url, key, dest }),
     mirror: (url: string, key: string, dir?: string) => ipcRenderer.invoke('gitlab:mirror', { url, key, dir }),
   },
   open: (path: string) => ipcRenderer.invoke('shell:open', path),

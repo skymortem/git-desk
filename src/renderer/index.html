@@ -39,19 +39,11 @@
             <button id="pick-key" class="ghost">Выбрать…</button>
           </span>
         </label>
-        <label class="field">
-          <span>Папка для клонирования <em class="opt">— только для полного клона</em></span>
-          <span class="field-row">
-            <input id="clone-dest" type="text" spellcheck="false" placeholder="например, ~/Projects/project" />
-            <button id="pick-dest" class="ghost">Выбрать…</button>
-          </span>
-        </label>
         <div class="actions">
           <button id="gitlab-test" class="secondary">Проверить связь</button>
-          <button id="gitlab-mirror" class="primary" title="Скачать историю и ветки в кэш приложения, без рабочей копии и без клонирования в папку">Только чтение, без клонирования</button>
-          <button id="gitlab-clone" class="secondary">Клонировать и открыть</button>
+          <button id="gitlab-mirror" class="primary" title="Скачать историю и ветки в кэш приложения: без рабочей копии и без папки для клонирования">Открыть только для чтения</button>
         </div>
-        <p class="hint" id="gitlab-hint">Ключ передаётся только в git через GIT_SSH_COMMAND; парольная фраза ключа должна быть в ssh-agent. «Только чтение» кладёт историю в кэш приложения (без рабочей копии) — содержимое файлов не скачивается.</p>
+        <p class="hint" id="gitlab-hint">Ключ передаётся только в git через GIT_SSH_COMMAND; парольная фраза ключа должна быть в ssh-agent. История и ветки складываются в кэш приложения, содержимое файлов не скачивается — рабочей копии на диске нет.</p>
         <pre class="log" id="gitlab-log" hidden></pre>
       </section>
 
