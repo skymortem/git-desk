@@ -3,9 +3,10 @@
  * SSH-ключу, пуши и мержи приложение не делает.
  */
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { branchCommits, checkRepo, cloneRepo, fetchAll, listBranches, lsRemote } from './git';
+import { branchCommits, checkRepo, cloneRepo, fetchAll, listBranches, lsRemote, mirrorRepo } from './git';
 
 interface Settings {
   repo: string;
@@ -153,6 +154,25 @@ ipcMain.handle('repo:fetch', async (_event, payload: { path: string }) => {
 ipcMain.handle('gitlab:test', async (_event, payload: { url: string; key: string }) =>
   lsRemote(payload?.url ?? '', payload?.key ?? ''),
 );
+
+/** Каталог кэша для адреса: userData/mirrors/<hash>.git — один кэш на репозиторий. */
+function mirrorCachePath(url: string): string {
+  const id = createHash('sha1').update(url.trim()).digest('hex').slice(0, 12);
+  return join(app.getPath('userData'), 'mirrors', `${id}.git`);
+}
+
+// Режим «только чтение»: bare-кэш в данных приложения, рабочей копии на диске нет.
+ipcMain.handle('gitlab:mirror', async (_event, payload: { url: string; key: string; dir?: string }) => {
+  const url = (payload?.url ?? '').trim();
+  const key = payload?.key ?? '';
+  if (!url) return { ok: false, error: 'не задан адрес репозитория' };
+  const dir = (payload?.dir ?? '').trim() || mirrorCachePath(url);
+  const result = await mirrorRepo(url, key, dir, (line) =>
+    win?.webContents.send('gitlab:event', { type: 'line', text: line }),
+  );
+  if (result.ok) win?.webContents.send('gitlab:event', { type: 'done', root: result.root, mode: 'mirror' });
+  return result;
+});
 
 ipcMain.handle('gitlab:clone', async (_event, payload: { url: string; key: string; dest: string }) => {
   const url = (payload?.url ?? '').trim();

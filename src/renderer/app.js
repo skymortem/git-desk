@@ -75,8 +75,9 @@ function shortPath(path) {
 
 function renderRepo() {
   const path = state.path;
-  el('repo-path').textContent = shortPath(path);
-  el('repo-path').title = path;
+  const remote = state.report?.bare ? state.report.remoteUrl : '';
+  el('repo-path').textContent = remote ? shortPath(remote) : shortPath(path);
+  el('repo-path').title = remote ? `${remote}\nкэш: ${path}` : path;
   el('repo-btn').classList.toggle('filled', !!path);
 
   const info = el('base-info');
@@ -89,6 +90,15 @@ function renderRepo() {
     info.append(current.baseNote);
   }
   if (current.head) info.append(' · HEAD: ', h('code', { text: current.head }));
+  if (current.bare) {
+    info.append(
+      h('span', {
+        class: 'badge',
+        text: 'только чтение',
+        title: 'bare-кэш в данных приложения: рабочей копии на диске нет, содержимое файлов не скачано',
+      }),
+    );
+  }
 }
 
 function renderList() {
@@ -324,6 +334,7 @@ async function cloneGitlab() {
   const button = el('gitlab-clone');
   button.disabled = true;
   el('gitlab-test').disabled = true;
+  el('gitlab-mirror').disabled = true;
   el('gitlab-hint').textContent = 'Клонирую…';
   try {
     const result = await api.gitlab.clone(url, key, dest);
@@ -340,6 +351,39 @@ async function cloneGitlab() {
   } finally {
     button.disabled = false;
     el('gitlab-test').disabled = false;
+    el('gitlab-mirror').disabled = false;
+  }
+}
+
+/** Только чтение: история и ветки в bare-кэш приложения, без рабочей копии и без папки для клона. */
+async function mirrorGitlab() {
+  const { url, key } = gitlabFields();
+  if (!url) {
+    el('gitlab-hint').textContent = 'Заполните SSH-адрес репозитория.';
+    return;
+  }
+  await api.settings.save({ gitlabUrl: url, sshKey: key });
+  const log = el('gitlab-log');
+  log.textContent = '';
+  log.hidden = false;
+  const buttons = [el('gitlab-mirror'), el('gitlab-clone'), el('gitlab-test')];
+  for (const button of buttons) button.disabled = true;
+  el('gitlab-hint').textContent = 'Скачиваю историю в кэш приложения (без рабочей копии)…';
+  try {
+    const result = await api.gitlab.mirror(url, key);
+    if (result.ok) {
+      const note = result.partial === false ? ' (сервер не поддерживает partial clone — история скачана целиком)' : '';
+      el('gitlab-hint').textContent = `Готово, только чтение: ${result.root}${note}`;
+      state.path = result.root;
+      state.selected = null;
+      await api.settings.save({ repo: result.root });
+      el('gitlab-panel').hidden = true;
+      await refresh();
+    } else {
+      el('gitlab-hint').textContent = `Не удалось открыть только для чтения: ${result.error}`;
+    }
+  } finally {
+    for (const button of buttons) button.disabled = false;
   }
 }
 
@@ -375,13 +419,16 @@ async function init() {
     if (dir) el('clone-dest').value = dir;
   });
   el('gitlab-test').addEventListener('click', () => void testGitlab());
+  el('gitlab-mirror').addEventListener('click', () => void mirrorGitlab());
   el('gitlab-clone').addEventListener('click', () => void cloneGitlab());
   el('gitlab-url').addEventListener('change', () => void api.settings.save({ gitlabUrl: el('gitlab-url').value.trim() }));
   el('ssh-key').addEventListener('change', () => void api.settings.save({ sshKey: el('ssh-key').value.trim() }));
 
   api.onGitlab((event) => {
     if (event?.type === 'line') logLine(event.text);
-    else if (event?.type === 'done') logLine(`→ клонировано в ${event.root}`);
+    else if (event?.type === 'done') {
+      logLine(event.mode === 'mirror' ? `→ кэш только для чтения: ${event.root}` : `→ клонировано в ${event.root}`);
+    }
   });
 
   window.addEventListener('focus', () => {

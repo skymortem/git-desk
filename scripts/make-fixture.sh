@@ -8,6 +8,8 @@ mkdir -p "$ROOT"
 cd "$ROOT"
 
 git init -q --bare origin.git
+# Разрешаем partial clone (--filter=blob:none) для проверки режима «только чтение».
+git -C origin.git config uploadpack.allowFilter true
 git init -q -b main work
 cd work
 git config user.email t@example.com

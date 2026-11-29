@@ -3,6 +3,8 @@
  * Вынесено из main.ts, чтобы проверялось без Electron.
  */
 import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 export interface GitResult {
   code: number;
@@ -79,6 +81,10 @@ export interface BranchInfo {
 export interface BranchReport {
   root: string;
   head: string;
+  /** true — репозиторий без рабочей копии (bare-кэш, «только чтение» с удалённого). */
+  bare: boolean;
+  /** Для bare-кэша — адрес origin, чтобы показывать его вместо служебного пути кэша. */
+  remoteUrl?: string;
   /** С чем сравнивали (человеческое имя) или null, если база не найдена. */
   base: string | null;
   baseRef: string | null;
@@ -90,21 +96,34 @@ export interface RepoCheck {
   ok: boolean;
   root?: string;
   head?: string;
+  /** true — bare-репозиторий: рабочей копии нет, читаем только историю. */
+  bare?: boolean;
   error?: string;
 }
 
 const TAB = '\t';
 
-/** Проверка, что в каталоге лежит git-репозиторий; возвращает его корень и текущую ветку. */
+/**
+ * Проверка, что в каталоге лежит git-репозиторий; возвращает его корень и текущую ветку.
+ * Понимает и обычный репозиторий, и bare (кэш без рабочей копии).
+ */
 export async function checkRepo(path: string): Promise<RepoCheck> {
   if (!path) return { ok: false, error: 'путь не задан' };
   const inside = await git(['rev-parse', '--is-inside-work-tree'], path);
-  if (inside.code !== 0 || inside.stdout.trim() !== 'true') {
-    return { ok: false, error: 'это не git-репозиторий (или каталог недоступен)' };
+  if (inside.code === 0 && inside.stdout.trim() === 'true') {
+    const root = await git(['rev-parse', '--show-toplevel'], path);
+    const head = await git(['rev-parse', '--abbrev-ref', 'HEAD'], path);
+    return { ok: true, root: root.stdout.trim(), head: head.stdout.trim(), bare: false };
   }
-  const root = await git(['rev-parse', '--show-toplevel'], path);
-  const head = await git(['rev-parse', '--abbrev-ref', 'HEAD'], path);
-  return { ok: true, root: root.stdout.trim(), head: head.stdout.trim() };
+  const bare = await git(['rev-parse', '--is-bare-repository'], path);
+  if (bare.code === 0 && bare.stdout.trim() === 'true') {
+    const root = await git(['rev-parse', '--absolute-git-dir'], path);
+    const head = await git(['rev-parse', '--abbrev-ref', 'HEAD'], path);
+    const branch = head.stdout.trim();
+    // В bare-кэше HEAD часто указывает на ещё не созданную ветку — показывать «HEAD» незачем.
+    return { ok: true, root: root.stdout.trim(), head: branch === 'HEAD' ? '' : branch, bare: true };
+  }
+  return { ok: false, error: 'это не git-репозиторий (или каталог недоступен)' };
 }
 
 /** Первая существующая база из списка кандидатов: origin/develop, затем локальная develop. */
@@ -198,9 +217,16 @@ export async function listBranches(path: string, preferredBase?: string): Promis
   );
 
   branches.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  let remoteUrl: string | undefined;
+  if (repo.bare) {
+    const origin = await git(['remote', 'get-url', 'origin'], root);
+    if (origin.code === 0) remoteUrl = origin.stdout.trim() || undefined;
+  }
   return {
     root,
     head: repo.head ?? '',
+    bare: repo.bare === true,
+    remoteUrl,
     base: base.ref,
     baseRef: base.ref,
     baseNote: base.note,
@@ -245,6 +271,25 @@ function parseLog(out: string): CommitInfo[] {
     });
 }
 
+/**
+ * Объём изменений ветки от точки расхождения. В кэше без блобов (partial clone) строки не
+ * посчитать без выкачивания содержимого файлов, поэтому там показываем число изменённых файлов.
+ */
+async function diffStat(root: string, baseRef: string, ref: string): Promise<string> {
+  const shortstat = await git(['diff', '--shortstat', `${baseRef}...${ref}`], root, {
+    env: { GIT_NO_LAZY_FETCH: '1' },
+  });
+  if (shortstat.code === 0) return shortstat.stdout.trim();
+
+  const names = await git(['diff', '--name-only', `${baseRef}...${ref}`], root, {
+    env: { GIT_NO_LAZY_FETCH: '1' },
+  });
+  if (names.code !== 0) return '';
+  const count = names.stdout.split('\n').filter((line) => line.trim()).length;
+  if (!count) return '';
+  return `${count} ${count === 1 ? 'файл' : count < 5 ? 'файла' : 'файлов'} изменено (кэш без содержимого файлов — строки не считаются)`;
+}
+
 /** Детали по одной ветке: коммиты каждой стороны и объём изменений. */
 export async function branchCommits(
   path: string,
@@ -261,10 +306,9 @@ export async function branchCommits(
   }
 
   const format = `--format=%H%x1f%cI%x1f%an%x1f%s`;
-  const [devOnly, relOnly, stat, mergeBase] = await Promise.all([
+  const [devOnly, relOnly, mergeBase] = await Promise.all([
     git(['log', format, `--max-count=${limit}`, baseRef, '--not', ref], root),
     git(['log', format, `--max-count=${limit}`, ref, '--not', baseRef], root),
-    git(['diff', '--shortstat', `${baseRef}...${ref}`], root),
     git(['merge-base', baseRef, ref], root),
   ]);
 
@@ -272,7 +316,7 @@ export async function branchCommits(
     baseRef,
     ref,
     mergeBase: mergeBase.code === 0 ? mergeBase.stdout.trim() : null,
-    stat: stat.stdout.trim(),
+    stat: await diffStat(root, baseRef, ref),
     developOnly: parseLog(devOnly.stdout),
     releaseOnly: parseLog(relOnly.stdout),
   };
@@ -329,9 +373,109 @@ export function cloneRepo(
   });
 }
 
-/** git fetch --all --prune для уже склонированного репозитория. */
+/** Запуск git с построчным потоком вывода (прогресс клона/фетча). */
+function runStreaming(
+  args: string[],
+  cwd: string,
+  key: string,
+  onLine: (text: string) => void,
+): Promise<{ ok: boolean; stderr: string }> {
+  return new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+    if (key) env.GIT_SSH_COMMAND = sshCommand(key);
+    const child = spawn('git', args, { cwd, env });
+    let stderr = '';
+    const pump = (chunk: Buffer): void => {
+      const text = chunk.toString('utf8');
+      stderr += text;
+      for (const line of text.split(/[\r\n]+/)) {
+        const trimmed = line.trim();
+        if (trimmed) onLine(trimmed);
+      }
+    };
+    child.stdout.on('data', pump);
+    child.stderr.on('data', pump);
+    child.on('error', (error) => resolve({ ok: false, stderr: error.message }));
+    child.on('close', (code) => resolve({ ok: code === 0, stderr }));
+  });
+}
+
+export interface MirrorResult {
+  ok: boolean;
+  root?: string;
+  /** true — кэш создан заново, false — обновили существующий. */
+  created?: boolean;
+  /** false — сервер не умеет partial clone, история скачана целиком. */
+  partial?: boolean;
+  error?: string;
+}
+
+/**
+ * Кэш удалённого репозитория без рабочей копии: bare-репозиторий, в который складываются только
+ * коммиты и деревья (`--filter=blob:none`), содержимое файлов не скачивается. Ветки живут
+ * в refs/remotes/origin/*, поэтому сравнения и база `origin/develop` работают как в обычном клоне.
+ * Приложение только читает этот кэш; рабочего дерева на диске нет, «открыть проект» нечего.
+ */
+export async function mirrorRepo(
+  url: string,
+  key: string,
+  dir: string,
+  onLine: (text: string) => void,
+): Promise<MirrorResult> {
+  const target = (dir ?? '').trim();
+  if (!url.trim()) return { ok: false, error: 'не задан адрес репозитория' };
+  if (!target) return { ok: false, error: 'не задан каталог кэша' };
+
+  const created = !existsSync(join(target, 'HEAD'));
+  if (created) {
+    mkdirSync(target, { recursive: true });
+    const init = await git(['init', '--bare', '--quiet', target], process.cwd());
+    if (init.code !== 0) return { ok: false, error: lastLines(init.stderr) || 'не удалось создать кэш' };
+    onLine(`создан bare-кэш ${target}`);
+  }
+
+  const hasOrigin = await git(['remote', 'get-url', 'origin'], target);
+  const setup = hasOrigin.code === 0
+    ? await git(['remote', 'set-url', 'origin', url], target)
+    : await git(['remote', 'add', 'origin', url], target);
+  if (setup.code !== 0) return { ok: false, error: lastLines(setup.stderr) || 'не удалось настроить origin' };
+
+  const configs: [string, string][] = [
+    ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'],
+    ['remote.origin.tagOpt', '--no-tags'],
+    ['remote.origin.promisor', 'true'],
+    ['remote.origin.partialclonefilter', 'blob:none'],
+  ];
+  for (const [name, value] of configs) await git(['config', name, value], target);
+
+  const filtered = await runStreaming(['fetch', '--prune', '--no-tags', '--progress', '--filter=blob:none', 'origin'], target, key, onLine);
+  if (filtered.ok) return { ok: true, root: target, created, partial: true };
+
+  // Старый сервер без поддержки фильтра: качаем историю целиком, кэш остаётся без рабочей копии.
+  if (/filter/i.test(filtered.stderr)) {
+    onLine('сервер не поддерживает partial clone — качаю историю целиком');
+    await git(['config', '--unset', 'remote.origin.promisor'], target);
+    await git(['config', '--unset', 'remote.origin.partialclonefilter'], target);
+    const plain = await runStreaming(['fetch', '--prune', '--no-tags', '--progress', 'origin'], target, key, onLine);
+    if (plain.ok) return { ok: true, root: target, created, partial: false };
+    return { ok: false, error: lastLines(plain.stderr) };
+  }
+  return { ok: false, error: lastLines(filtered.stderr) };
+}
+
+/** git fetch для уже открытого репозитория: обычного (`--all --prune`) или bare-кэша. */
 export async function fetchAll(root: string, key: string): Promise<{ ok: boolean; error?: string }> {
   const env = key ? { GIT_SSH_COMMAND: sshCommand(key) } : undefined;
+  const repo = await checkRepo(root);
+  if (repo.bare) {
+    const filtered = await git(['fetch', '--prune', '--no-tags', '--filter=blob:none', 'origin'], root, { env });
+    if (filtered.code === 0) return { ok: true };
+    if (/filter/i.test(filtered.stderr)) {
+      const plain = await git(['fetch', '--prune', '--no-tags', 'origin'], root, { env });
+      return plain.code === 0 ? { ok: true } : { ok: false, error: lastLines(plain.stderr) };
+    }
+    return { ok: false, error: lastLines(filtered.stderr) };
+  }
   const result = await git(['fetch', '--all', '--prune'], root, { env });
   return result.code === 0 ? { ok: true } : { ok: false, error: lastLines(result.stderr) };
 }

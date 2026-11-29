@@ -1,5 +1,5 @@
 /** Проверка git-слоя без Electron: npm test (или node dist/git-test.mjs). */
-import { branchCommits, checkRepo, listBranches, lsRemote } from '../src/git';
+import { branchCommits, checkRepo, fetchAll, listBranches, lsRemote, mirrorRepo } from '../src/git';
 
 const root = process.env.GITDESK_FIXTURE ?? `${process.env.HOME}/.hermes/cache/scratch/gitdesk-fixture`;
 
@@ -41,3 +41,28 @@ console.log('в release только:', detail && 'releaseOnly' in detail ? deta
 
 console.log('\n=== ls-remote по локальному bare (без ключа)');
 console.log(JSON.stringify(await lsRemote(`file://${root}/origin.git`, '')));
+
+/* ─── режим «только чтение»: bare-кэш без рабочей копии ─── */
+
+const mirrorDir = `${root}/mirror.git`;
+const mirror = await mirrorRepo(`file://${root}/origin.git`, '', mirrorDir, (line) => console.log('  |', line));
+console.log('\n=== bare-кэш (только чтение)');
+console.log('mirror:', JSON.stringify(mirror));
+console.log('checkRepo:', JSON.stringify(await checkRepo(mirrorDir)));
+show('bare-кэш', await listBranches(mirrorDir));
+
+const mirrorDetail = await branchCommits(mirrorDir, 'origin/release/1.3', 'origin/develop');
+console.log('\n=== детали origin/release/1.3 в bare-кэше');
+console.log('merge-base:', mirrorDetail && 'mergeBase' in mirrorDetail ? mirrorDetail.mergeBase : null);
+console.log('stat:', mirrorDetail && 'stat' in mirrorDetail ? mirrorDetail.stat : null);
+console.log(
+  'в develop только:',
+  mirrorDetail && 'developOnly' in mirrorDetail ? mirrorDetail.developOnly.map((c) => c.subject) : null,
+);
+console.log(
+  'в release только:',
+  mirrorDetail && 'releaseOnly' in mirrorDetail ? mirrorDetail.releaseOnly.map((c) => c.subject) : null,
+);
+
+console.log('\n=== повторный fetch в кэш (без клона)');
+console.log(JSON.stringify(await fetchAll(mirrorDir, '')));

@@ -12,9 +12,18 @@
 - GitLab: `GIT_SSH_COMMAND` с `-i <ключ> -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new`.
   Парольную фразу ключа не спрашиваем — нужен ssh-agent.
 - Ветки берутся и локальные, и `origin/*`; при совпадении короткого имени выигрывает локальная.
+- Режим «только чтение» (вариант А): bare-кэш в `userData/mirrors/<sha1(url)>.git`, `git init --bare` +
+  `remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*`, `promisor=true`, `partialclonefilter=blob:none`,
+  затем `fetch --prune --no-tags --filter=blob:none origin`. Рабочей копии нет, ветки — в `refs/remotes/origin/*`,
+  поэтому `listBranches`/`branchCommits` не меняются. `checkRepo` понимает bare (`--is-bare-repository`).
+- `diff --shortstat` в кэше без блобов падает: вызываем с `GIT_NO_LAZY_FETCH=1`, при ошибке — `diff --name-only`
+  и показываем число файлов. Ленивый fetch не включаем: он требует сети и ключа в момент клика.
+- Один кэш на адрес (sha1 url); повторный вход — тот же каталог, `fetch` вместо `init`.
 
 ## Проверено
 - `npm test` на фикстуре: все 4 состояния в локальном репозитории и в клоне (ветки только `origin/*`).
 - Клон по `file://`-адресу из окна приложения (IPC `gitlab:clone`): ок + список ветвей строится.
 - `git fetch --all` из окна (IPC `repo:fetch`): ок.
+- Режим «только чтение» (IPC `gitlab:mirror`) на `file://`-фикстуре: кэш создаётся, все 4 состояния
+  видны, `branchCommits` отдаёт merge-base и число изменённых файлов, повторный `fetch` — ок, `created:false`.
 - Снимки интерфейса через `GITDESK_SHOT` (см. README).
