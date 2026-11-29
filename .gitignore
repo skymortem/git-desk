@@ -1,3 +1,9 @@
 node_modules/
 dist/
 demo.png
+
+# macOS-метаданные
+.DS_Store
+
+# Локальные заметки для агента — не часть поставки.
+AGENTS.md
