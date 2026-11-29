@@ -71,6 +71,7 @@ html, body {
 
 .base-info { color: var(--muted); font-size: 12.5px; flex: 1; min-width: 0; }
 .base-info code { font: 12px/1.4 "SF Mono", ui-monospace, Menlo, monospace; color: var(--text); }
+.base-info .notice { color: #d08a5a; }
 .badge {
   display: inline-block;
   margin-left: 6px;

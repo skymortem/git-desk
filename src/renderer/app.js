@@ -2,7 +2,16 @@
 const api = window.app;
 
 const el = (id) => document.getElementById(id);
-const state = { settings: null, path: '', report: null, selected: null, busy: false, lastRefresh: 0 };
+const state = {
+  settings: null,
+  path: '',
+  report: null,
+  selected: null,
+  busy: false,
+  lastRefresh: 0,
+  notice: '',
+  noticeTitle: '',
+};
 
 const STATE_TEXT = {
   equal: 'совпадает с develop',
@@ -98,6 +107,9 @@ function renderRepo() {
         title: 'bare-кэш в данных приложения: рабочей копии на диске нет, содержимое файлов не скачано',
       }),
     );
+  }
+  if (state.notice) {
+    info.append(' · ', h('span', { class: 'notice', text: state.notice, title: state.noticeTitle || state.notice }));
   }
 }
 
@@ -262,15 +274,21 @@ async function refresh(force = true) {
   }
 }
 
-async function fetchRepo() {
+/**
+ * Единственная кнопка обновления: сначала git fetch (для bare-кэша — origin с --filter=blob:none,
+ * для локального репозитория — --all --prune), затем перечитывание ветвей. Ошибка сети не мешает
+ * перечитать то, что уже лежит в кэше, — показываем её в строке состояния.
+ */
+async function updateRepo() {
   if (!state.path) return;
-  const button = el('fetch');
+  const button = el('refresh');
   button.disabled = true;
-  const info = el('base-info');
-  info.textContent = 'git fetch --all --prune…';
   try {
     const result = await api.repo.fetch(state.path);
-    if (!result.ok) info.textContent = `fetch не удался: ${result.error}`;
+    // В строку состояния — только первая строка ошибки, полный текст в подсказке.
+    const first = result.ok ? '' : String(result.error ?? '').split('\n').map((s) => s.trim()).filter(Boolean)[0] ?? '';
+    state.notice = result.ok ? '' : `fetch не удался: ${first}`;
+    state.noticeTitle = result.ok ? '' : String(result.error ?? '');
   } finally {
     button.disabled = false;
   }
@@ -287,6 +305,8 @@ async function pickRepo() {
   }
   state.path = check.root;
   state.selected = null;
+  state.notice = '';
+  state.noticeTitle = '';
   await api.settings.save({ repo: check.root });
   await refresh();
 }
@@ -342,6 +362,8 @@ async function mirrorGitlab() {
       el('gitlab-hint').textContent = `Готово, только чтение: ${result.root}${note}`;
       state.path = result.root;
       state.selected = null;
+      state.notice = '';
+      state.noticeTitle = '';
       await api.settings.save({ repo: result.root });
       el('gitlab-panel').hidden = true;
       await refresh();
@@ -363,8 +385,7 @@ async function init() {
   if (state.settings.sshKey) el('ssh-key').title = state.settings.sshKey;
 
   el('repo-btn').addEventListener('click', pickRepo);
-  el('refresh').addEventListener('click', () => void refresh());
-  el('fetch').addEventListener('click', () => void fetchRepo());
+  el('refresh').addEventListener('click', () => void updateRepo());
   el('gitlab-toggle').addEventListener('click', () => {
     const panel = el('gitlab-panel');
     panel.hidden = !panel.hidden;

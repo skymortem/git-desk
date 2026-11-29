@@ -7,7 +7,10 @@
 - Вся git-логика в `src/git.ts`, без Electron — проверяется `npm test` на фикстуре `scripts/make-fixture.sh`.
 - Только чтение: for-each-ref / rev-list / log / diff / merge-base / fetch. Пушей, мёржей и полного клона нет.
 - База сравнения: `origin/develop`, затем локальная `develop` (выбор пользователя). Значит, для локального
-  репозитория индикатор смотрит на состояние последнего fetch — кнопка **Fetch** для этого и есть.
+  репозитория индикатор смотрит на состояние последнего fetch — кнопка **Обновить** для этого и есть.
+- Одна кнопка обновления (было две, Fetch и Обновить): `updateRepo()` сначала `git fetch`, затем
+  перечитывание ветвей; ошибка сети не мешает перечитать кэш — текст ошибки в строке состояния (`state.notice`).
+  Автообновление по фокусу окна остаётся без сети (`refresh(false)`, не чаще раза в 5 с).
 - Четыре состояния: equal / develop-ahead / release-ahead / diverged (двухцветная точка, два счётчика).
 - GitLab: `GIT_SSH_COMMAND` с `-i <ключ> -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new`.
   Парольную фразу ключа не спрашиваем — нужен ssh-agent.
