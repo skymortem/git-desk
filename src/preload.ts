@@ -5,21 +5,18 @@ const api = {
     get: () => ipcRenderer.invoke('settings:get'),
     save: (patch: Record<string, unknown>) => ipcRenderer.invoke('settings:save', patch),
   },
-  pickFolder: (title: string, defaultPath?: string) => ipcRenderer.invoke('dialog:folder', { title, defaultPath }),
   pickFile: (title: string, defaultPath?: string) => ipcRenderer.invoke('dialog:file', { title, defaultPath }),
-  repo: {
-    check: (path: string) => ipcRenderer.invoke('repo:check', { path }),
-    branches: (path: string, base?: string) => ipcRenderer.invoke('repo:branches', { path, base }),
-    commits: (path: string, ref: string, base?: string | null) => ipcRenderer.invoke('repo:commits', { path, ref, base }),
-    fetch: (path: string) => ipcRenderer.invoke('repo:fetch', { path }),
-  },
-  gitlab: {
+  projects: {
+    /** Строки списка проектов: последняя release-ветка каждого проекта. */
+    report: () => ipcRenderer.invoke('projects:report'),
+    commits: (id: string, ref: string, base?: string | null) =>
+      ipcRenderer.invoke('project:commits', { id, ref, base }),
+    sync: (id: string) => ipcRenderer.invoke('project:sync', { id }),
+    mirror: (id: string) => ipcRenderer.invoke('project:mirror', { id }),
     test: (url: string, key: string) => ipcRenderer.invoke('gitlab:test', { url, key }),
-    mirror: (url: string, key: string, dir?: string) => ipcRenderer.invoke('gitlab:mirror', { url, key, dir }),
   },
-  open: (path: string) => ipcRenderer.invoke('shell:open', path),
-  onGitlab: (handler: (event: unknown) => void) => {
-    ipcRenderer.on('gitlab:event', (_event, payload) => handler(payload));
+  onProjectEvent: (handler: (event: unknown) => void) => {
+    ipcRenderer.on('project:event', (_event, payload) => handler(payload));
   },
 };
 

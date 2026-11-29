@@ -433,6 +433,94 @@ export async function mirrorRepo(
   return { ok: false, error: lastLines(filtered.stderr) };
 }
 
+/* ─────────── проекты ─────────── */
+
+export interface Project {
+  id: string;
+  name: string;
+  url: string;
+  key: string;
+}
+
+export interface ProjectReport {
+  id: string;
+  name: string;
+  url: string;
+  /** Путь к bare-кэшу проекта (null, если кэш ещё не создан). */
+  root: string | null;
+  base: string | null;
+  baseRef: string | null;
+  baseNote?: string;
+  /** Последняя по версии release-ветка проекта. */
+  branch: BranchInfo | null;
+  /** Все release-ветки проекта — для подсказок и проверок. */
+  branches: BranchInfo[];
+  error?: string;
+}
+
+/** Естественное сравнение версий в имени ветки: release/1.10 новее release/1.9. */
+export function compareBranchVersion(a: string, b: string): number {
+  const split = (name: string): (string | number)[] =>
+    name
+      .replace(/^release[\/_-]?/i, '')
+      .split(/[.\-_\/]/)
+      .filter((part) => part !== '')
+      .map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  const left = split(a);
+  const right = split(b);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const x = left[i];
+    const y = right[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (typeof x === 'number' && typeof y === 'number') {
+      if (x !== y) return x - y;
+    } else {
+      const cmp = String(x).localeCompare(String(y), 'ru', { numeric: true });
+      if (cmp !== 0) return cmp;
+    }
+  }
+  return 0;
+}
+
+/** Последняя созданная release-ветка: старшинство по версии в имени. */
+export function latestRelease(branches: BranchInfo[]): BranchInfo | null {
+  const releases = branches.filter((branch) => /^release/i.test(branch.name.replace(/^origin\//, '')));
+  if (!releases.length) return null;
+  return releases.reduce((best, item) => (compareBranchVersion(item.name, best.name) > 0 ? item : best));
+}
+
+/** Данные строки проекта: последняя release-ветка, её база и расхождение. */
+export async function projectReport(project: Project, path: string): Promise<ProjectReport> {
+  const empty: ProjectReport = {
+    id: project.id,
+    name: project.name,
+    url: project.url,
+    root: null,
+    base: null,
+    baseRef: null,
+    branch: null,
+    branches: [],
+  };
+  if (!project.url.trim()) {
+    return { ...empty, error: 'не задан SSH-адрес репозитория — заполните его в настройках' };
+  }
+  if (!existsSync(join(path, 'HEAD'))) {
+    return { ...empty, error: 'кэш не создан — откройте проект в настройках («Открыть только для чтения»)' };
+  }
+  const report = await listBranches(path);
+  if ('error' in report) return { ...empty, error: report.error };
+  return {
+    ...empty,
+    root: report.root,
+    base: report.base,
+    baseRef: report.baseRef,
+    baseNote: report.baseNote,
+    branch: latestRelease(report.branches),
+    branches: report.branches,
+  };
+}
+
 /** git fetch для уже открытого репозитория: обычного (`--all --prune`) или bare-кэша. */
 export async function fetchAll(root: string, key: string): Promise<{ ok: boolean; error?: string }> {
   const env = key ? { GIT_SSH_COMMAND: sshCommand(key) } : undefined;

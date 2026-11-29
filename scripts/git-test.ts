@@ -1,5 +1,15 @@
 /** Проверка git-слоя без Electron: npm test (или node dist/git-test.mjs). */
-import { branchCommits, checkRepo, fetchAll, listBranches, lsRemote, mirrorRepo } from '../src/git';
+import {
+  branchCommits,
+  checkRepo,
+  compareBranchVersion,
+  fetchAll,
+  latestRelease,
+  listBranches,
+  lsRemote,
+  mirrorRepo,
+  projectReport,
+} from '../src/git';
 
 const root = process.env.GITDESK_FIXTURE ?? `${process.env.HOME}/.hermes/cache/scratch/gitdesk-fixture`;
 
@@ -66,3 +76,38 @@ console.log(
 
 console.log('\n=== повторный fetch в кэш (без клона)');
 console.log(JSON.stringify(await fetchAll(mirrorDir, '')));
+
+/* ─── проекты: последняя release-ветка и строка проекта ─── */
+
+console.log('\n=== версии ветвей (release/1.9 < release/1.10)');
+console.log('compare:', compareBranchVersion('release/1.10', 'release/1.9'), '| ожидаем > 0');
+const releases = await listBranches(mirrorDir);
+if ('branches' in releases) {
+  const latest = latestRelease(releases.branches);
+  console.log('последняя release:', latest?.name, '| состояние:', latest?.state);
+}
+
+const project = { id: 'p1', name: 'Тестовый проект', url: `file://${root}/origin.git`, key: '' };
+const report = await projectReport(project, mirrorDir);
+console.log('\n=== строка проекта');
+console.log(
+  JSON.stringify(
+    {
+      id: report.id,
+      name: report.name,
+      error: report.error ?? null,
+      base: report.base,
+      branch: report.branch?.name ?? null,
+      state: report.branch?.state ?? null,
+      developOnly: report.branch?.developOnly ?? null,
+      releaseOnly: report.branch?.releaseOnly ?? null,
+      branches: report.branches.length,
+    },
+    null,
+    2,
+  ),
+);
+
+const missing = await projectReport({ ...project, id: 'p2' }, `${root}/no-such-cache.git`);
+console.log('\n=== проект без кэша');
+console.log(JSON.stringify({ error: missing.error, branch: missing.branch }));

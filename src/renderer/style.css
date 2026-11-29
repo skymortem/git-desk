@@ -43,23 +43,6 @@ html, body {
 /* верхняя панель */
 .repo-bar { display: flex; align-items: center; gap: 14px; }
 
-.repo {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 540px;
-  min-width: 260px;
-  padding: 9px 14px;
-  text-align: left;
-  background: var(--pane);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-.repo:hover { border-color: #3a444d; background: #1a1f24; }
-.repo.filled { border-color: #34506f; }
 .repo-label { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .repo-path {
   font: 12.5px/1.4 "SF Mono", ui-monospace, Menlo, monospace;
@@ -67,7 +50,6 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.repo:not(.filled) .repo-path { color: #5f6a75; }
 
 .base-info { color: var(--muted); font-size: 12.5px; flex: 1; min-width: 0; }
 .base-info code { font: 12px/1.4 "SF Mono", ui-monospace, Menlo, monospace; color: var(--text); }
@@ -83,6 +65,20 @@ html, body {
   white-space: nowrap;
 }
 .bar-actions { display: flex; gap: 8px; }
+
+/* активный проект в верхней панели */
+.project-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+  max-width: 420px;
+  padding: 9px 14px;
+  background: var(--pane);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.project-title .repo-path { min-width: 0; }
 
 button {
   font: inherit;
@@ -103,21 +99,7 @@ button.small { padding: 5px 10px; font-size: 12.5px; }
 .ghost { background: transparent; color: var(--muted); border-color: var(--border); }
 .ghost:hover:not(:disabled) { color: var(--text); border-color: #3a444d; }
 
-/* панель GitLab */
-.gitlab {
-  background: var(--pane);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px 18px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 46vh;
-  overflow: auto;
-}
-.gitlab-head { display: flex; align-items: center; justify-content: space-between; }
-.gitlab h2 { font-size: 14px; font-weight: 600; margin: 0; }
-
+/* поля форм */
 .field { display: block; }
 .field > span:first-child { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
 .field-row { display: flex; gap: 8px; }
@@ -236,6 +218,8 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   align-items: center;
   gap: 8px;
 }
+/* имя ветки в теге — как есть, без капса */
+.b-name .tag { text-transform: none; letter-spacing: 0; font-family: inherit; }
 .tag {
   font: 10px/1 "SF Pro Text", sans-serif;
   font-style: normal;
@@ -304,6 +288,55 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .commit .hash { font: 11.5px/1.5 "SF Mono", ui-monospace, Menlo, monospace; color: var(--accent); user-select: text; }
 .commit .subject { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
 .commit .meta { grid-column: 2; font-size: 11.5px; color: #7c8894; }
+
+/* окно настроек */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 20px;
+  background: rgba(6, 9, 12, 0.62);
+}
+
+.modal-card {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+
+.project-list { display: flex; flex-direction: column; gap: 12px; }
+
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--pane);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.project-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.project-card-title {
+  font: 13px/1.4 "SF Mono", ui-monospace, Menlo, monospace;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .legend {
   display: flex;

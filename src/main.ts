@@ -1,19 +1,21 @@
 /**
- * Main-процесс: окно, настройки и мост к git. Вся работа с git — в ./git: только чтение, в том числе
- * bare-кэш удалённого репозитория по SSH-ключу; пуши, мержи и рабочую копию приложение не делает.
+ * Main-процесс: окно, настройки с проектами и мост к git. Вся работа с git — в ./git: только чтение,
+ * bare-кэш проекта по SSH-ключу; пуши, мержи и рабочую копию приложение не делает.
  */
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { branchCommits, checkRepo, fetchAll, listBranches, lsRemote, mirrorRepo } from './git';
+import { branchCommits, fetchAll, lsRemote, mirrorRepo, projectReport } from './git';
+import type { Project } from './git';
 
 interface Settings {
-  repo: string;
-  /** Пустая строка — авто: origin/develop, иначе локальная develop. */
+  /** Проекты: имя + адрес + ключ. Кэш каждого лежит в userData/mirrors/<hash адреса>.git. */
+  projects: Project[];
+  /** id активного проекта (в левой колонке). */
+  activeProject: string;
+  /** Пустая строка — авто: origin/develop, затем develop. */
   baseBranch: string;
-  gitlabUrl: string;
-  sshKey: string;
   width: number;
   height: number;
 }
@@ -25,20 +27,81 @@ function settingsPath(): string {
 }
 
 const defaults = (): Settings => ({
-  repo: '',
+  projects: [],
+  activeProject: '',
   baseBranch: '',
-  gitlabUrl: '',
-  sshKey: '',
   width: 1060,
   height: 760,
 });
 
+/** id проекта — от адреса: один и тот же адрес = один и тот же кэш. */
+function projectId(url: string): string {
+  return createHash('sha1').update(url.trim()).digest('hex').slice(0, 12);
+}
+
+/** Имя проекта по умолчанию: последние два сегмента адреса. */
+function projectName(url: string): string {
+  const clean = url.trim().replace(/\.git$/, '').replace(/\/+$/, '');
+  const tail = clean.split(/[:/]/).filter(Boolean).slice(-2).join('/');
+  return tail || clean || 'проект';
+}
+
+/** Каталог bare-кэша проекта: userData/mirrors/<hash адреса>.git. */
+function projectPath(project: Project): string {
+  return join(app.getPath('userData'), 'mirrors', `${projectId(project.url)}.git`);
+}
+
+function normalizeProject(raw: unknown): Project | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<Project>;
+  const url = typeof item.url === 'string' ? item.url.trim() : '';
+  const name = typeof item.name === 'string' ? item.name.trim() : '';
+  const id = typeof item.id === 'string' && item.id ? item.id : '';
+  // Проект без адреса тоже храним: пользователь мог только завести карточку и ещё не вписал URL.
+  if (!id && !name && !url) return null;
+  return {
+    id: id || createHash('sha1').update(`${name}|${url}`).digest('hex').slice(0, 12),
+    name: name || (url ? projectName(url) : ''),
+    url,
+    key: typeof item.key === 'string' ? item.key : '',
+  };
+}
+
+/**
+ * Чтение настроек с миграцией старого формата: раньше был один репозиторий (repo + gitlabUrl + sshKey),
+ * теперь — список проектов. Старый адрес превращается в один проект, остальное отбрасывается.
+ */
 function loadSettings(): Settings {
+  const base = defaults();
+  let raw: Record<string, unknown> = {};
   try {
-    return { ...defaults(), ...(JSON.parse(readFileSync(settingsPath(), 'utf8')) as Partial<Settings>) };
+    raw = JSON.parse(readFileSync(settingsPath(), 'utf8')) as Record<string, unknown>;
   } catch {
-    return defaults();
+    return base;
   }
+
+  const projects: Project[] = [];
+  if (Array.isArray(raw.projects)) {
+    for (const item of raw.projects) {
+      const project = normalizeProject(item);
+      if (project) projects.push(project);
+    }
+  } else {
+    const legacy = normalizeProject({ url: raw.gitlabUrl, key: raw.sshKey });
+    if (legacy) projects.push(legacy);
+  }
+
+  const activeRaw = typeof raw.activeProject === 'string' ? raw.activeProject : '';
+  const active = projects.some((project) => project.id === activeRaw) ? activeRaw : projects[0]?.id ?? '';
+
+  return {
+    ...base,
+    projects,
+    activeProject: active,
+    baseBranch: typeof raw.baseBranch === 'string' ? raw.baseBranch : '',
+    width: Number(raw.width) || base.width,
+    height: Number(raw.height) || base.height,
+  };
 }
 
 function saveSettings(patch: Partial<Settings>): Settings {
@@ -46,6 +109,10 @@ function saveSettings(patch: Partial<Settings>): Settings {
   mkdirSync(dirname(settingsPath()), { recursive: true });
   writeFileSync(settingsPath(), JSON.stringify(next, null, 2));
   return next;
+}
+
+function findProject(id: string): Project | null {
+  return loadSettings().projects.find((project) => project.id === id) ?? null;
 }
 
 function createWindow(): void {
@@ -114,15 +181,6 @@ app.on('window-all-closed', () => {
 ipcMain.handle('settings:get', () => loadSettings());
 ipcMain.handle('settings:save', (_event, patch: Partial<Settings>) => saveSettings(patch));
 
-ipcMain.handle('dialog:folder', async (_event, payload: { title?: string; defaultPath?: string }) => {
-  const result = await dialog.showOpenDialog(win!, {
-    title: payload?.title ?? 'Выберите папку',
-    defaultPath: payload?.defaultPath || undefined,
-    properties: ['openDirectory', 'createDirectory'],
-  });
-  return result.canceled ? '' : result.filePaths[0];
-});
-
 ipcMain.handle('dialog:file', async (_event, payload: { title?: string; defaultPath?: string }) => {
   const result = await dialog.showOpenDialog(win!, {
     title: payload?.title ?? 'Выберите файл',
@@ -132,49 +190,43 @@ ipcMain.handle('dialog:file', async (_event, payload: { title?: string; defaultP
   return result.canceled ? '' : result.filePaths[0];
 });
 
-ipcMain.handle('repo:check', async (_event, payload: { path: string }) => checkRepo(payload?.path ?? ''));
-
-ipcMain.handle('repo:branches', async (_event, payload: { path: string; base?: string }) => {
+/** Строки списка проектов: последняя release-ветка каждого проекта, расхождения с develop. */
+ipcMain.handle('projects:report', async () => {
   const settings = loadSettings();
-  return listBranches(payload?.path ?? '', payload?.base || settings.baseBranch || undefined);
+  return Promise.all(
+    settings.projects.map((project) => projectReport(project, project.url ? projectPath(project) : '')),
+  );
 });
 
-ipcMain.handle('repo:commits', async (_event, payload: { path: string; ref: string; base?: string | null }) =>
-  branchCommits(payload?.path ?? '', payload?.ref ?? '', payload?.base ?? null),
-);
+ipcMain.handle('project:commits', async (_event, payload: { id: string; ref: string; base?: string | null }) => {
+  const project = findProject(payload?.id ?? '');
+  if (!project) return { error: 'проект не найден' };
+  return branchCommits(projectPath(project), payload?.ref ?? '', payload?.base ?? null);
+});
 
-ipcMain.handle('repo:fetch', async (_event, payload: { path: string }) => {
-  const settings = loadSettings();
-  const root = (payload?.path ?? settings.repo ?? '').trim();
-  if (!root) return { ok: false, error: 'репозиторий не выбран' };
-  const result = await fetchAll(root, settings.sshKey || '');
-  return result.ok ? { ok: true } : { ok: false, error: result.error };
+ipcMain.handle('project:sync', async (_event, payload: { id: string }) => {
+  const project = findProject(payload?.id ?? '');
+  if (!project) return { ok: false, error: 'проект не найден' };
+  if (!project.url) return { ok: false, error: 'не задан адрес репозитория' };
+  const path = projectPath(project);
+  if (!existsSync(join(path, 'HEAD'))) return { ok: false, error: 'кэш не создан' };
+  return fetchAll(path, project.key);
 });
 
 ipcMain.handle('gitlab:test', async (_event, payload: { url: string; key: string }) =>
   lsRemote(payload?.url ?? '', payload?.key ?? ''),
 );
 
-/** Каталог кэша для адреса: userData/mirrors/<hash>.git — один кэш на репозиторий. */
-function mirrorCachePath(url: string): string {
-  const id = createHash('sha1').update(url.trim()).digest('hex').slice(0, 12);
-  return join(app.getPath('userData'), 'mirrors', `${id}.git`);
-}
-
-// Режим «только чтение»: bare-кэш в данных приложения, рабочей копии на диске нет.
-ipcMain.handle('gitlab:mirror', async (_event, payload: { url: string; key: string; dir?: string }) => {
-  const url = (payload?.url ?? '').trim();
-  const key = payload?.key ?? '';
-  if (!url) return { ok: false, error: 'не задан адрес репозитория' };
-  const dir = (payload?.dir ?? '').trim() || mirrorCachePath(url);
-  const result = await mirrorRepo(url, key, dir, (line) =>
-    win?.webContents.send('gitlab:event', { type: 'line', text: line }),
+// Режим «только чтение»: bare-кэш проекта в данных приложения, рабочей копии на диске нет.
+ipcMain.handle('project:mirror', async (_event, payload: { id: string }) => {
+  const project = findProject(payload?.id ?? '');
+  if (!project) return { ok: false, error: 'проект не найден' };
+  if (!project.url) return { ok: false, error: 'не задан адрес репозитория' };
+  const result = await mirrorRepo(project.url, project.key, projectPath(project), (line) =>
+    win?.webContents.send('project:event', { id: project.id, type: 'line', text: line }),
   );
-  if (result.ok) win?.webContents.send('gitlab:event', { type: 'done', root: result.root, mode: 'mirror' });
+  if (result.ok) {
+    win?.webContents.send('project:event', { id: project.id, type: 'done', root: result.root });
+  }
   return result;
-});
-
-ipcMain.handle('shell:open', async (_event, path: string) => {
-  if (path && existsSync(path)) await shell.openPath(path);
-  return true;
 });
