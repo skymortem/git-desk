@@ -453,6 +453,10 @@ export interface ProjectReport {
   baseNote?: string;
   /** Последняя по версии release-ветка проекта. */
   branch: BranchInfo | null;
+  /** Остальные релизные ветки (кроме основной), новые сверху. */
+  extraReleases: BranchInfo[];
+  /** Hotfix-ветки расширений: release/*_cfe. */
+  hotfixes: BranchInfo[];
   /** Все release-ветки проекта — для подсказок и проверок. */
   branches: BranchInfo[];
   error?: string;
@@ -485,9 +489,43 @@ export function compareBranchVersion(a: string, b: string): number {
 
 /** Последняя созданная release-ветка: старшинство по версии в имени. */
 export function latestRelease(branches: BranchInfo[]): BranchInfo | null {
-  const releases = branches.filter((branch) => /^release/i.test(branch.name.replace(/^origin\//, '')));
-  if (!releases.length) return null;
-  return releases.reduce((best, item) => (compareBranchVersion(item.name, best.name) > 0 ? item : best));
+  return classifyRelease(branches).main;
+}
+
+export interface ReleaseGroups {
+  /** Основная релизная ветка: release/* без суффикса _cfe. */
+  main: BranchInfo | null;
+  /** Остальные релизные ветки проекта (кроме основной), новые сверху. */
+  extras: BranchInfo[];
+  /** Hotfix-ветки расширений: release/*_cfe. */
+  hotfixes: BranchInfo[];
+}
+
+const RELEASE_FAMILY = /^release[\/_-]/i;
+const HOTFIX_SUFFIX = /_cfe$/i;
+
+function shortBranchName(name: string): string {
+  return name.replace(/^origin\//, '');
+}
+
+/**
+ * Делит ветки проекта на основную релизную, дополнительные релизные и hotfix-ветки расширений
+ * (`release/*_cfe`). Сортировка — по версии в имени, новые сверху.
+ */
+export function classifyRelease(branches: BranchInfo[]): ReleaseGroups {
+  const plain: BranchInfo[] = [];
+  const hotfixes: BranchInfo[] = [];
+  for (const branch of branches) {
+    const short = shortBranchName(branch.name);
+    if (!RELEASE_FAMILY.test(short)) continue;
+    if (HOTFIX_SUFFIX.test(short)) hotfixes.push(branch);
+    else plain.push(branch);
+  }
+  const byVersion = (a: BranchInfo, b: BranchInfo): number => compareBranchVersion(b.name, a.name);
+  plain.sort(byVersion);
+  hotfixes.sort(byVersion);
+  const [main = null, ...extras] = plain;
+  return { main, extras, hotfixes };
 }
 
 /** Данные строки проекта: последняя release-ветка, её база и расхождение. */
@@ -501,6 +539,8 @@ export async function projectReport(project: Project, path: string): Promise<Pro
     baseRef: null,
     branch: null,
     branches: [],
+    extraReleases: [],
+    hotfixes: [],
   };
   if (!project.url.trim()) {
     return { ...empty, error: 'не задан SSH-адрес репозитория — заполните его в настройках' };
@@ -510,13 +550,16 @@ export async function projectReport(project: Project, path: string): Promise<Pro
   }
   const report = await listBranches(path);
   if ('error' in report) return { ...empty, error: report.error };
+  const groups = classifyRelease(report.branches);
   return {
     ...empty,
     root: report.root,
     base: report.base,
     baseRef: report.baseRef,
     baseNote: report.baseNote,
-    branch: latestRelease(report.branches),
+    branch: groups.main,
+    extraReleases: groups.extras,
+    hotfixes: groups.hotfixes,
     branches: report.branches,
   };
 }

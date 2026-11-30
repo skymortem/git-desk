@@ -161,6 +161,10 @@ function renderList() {
             branch ? h('em', { class: 'tag', text: branch.name }) : null,
           ),
           h('span', { class: 'b-subject', text: subject }),
+          row.extraReleases?.length
+            ? h('span', { class: 'warn red', text: 'Обнаружено больше 1 релизной ветки' })
+            : null,
+          row.hotfixes?.length ? h('span', { class: 'warn yellow', text: 'Есть hotfix ветки' }) : null,
         ),
         h(
           'span',
@@ -191,26 +195,59 @@ async function renderDetail(row) {
     return;
   }
   if (!row.branch) {
-    detail.replaceChildren(
-      h('h2', { text: row.name || 'Без имени' }),
-      h('p', {
-        class: 'detail-empty',
-        text: row.error ?? 'В проекте нет ветвей release* — создать ветку вида release/1.0.',
-      }),
-    );
+    const hasAlts = row.extraReleases?.length || row.hotfixes?.length;
+    detail.replaceChildren(h('h2', { text: row.name || 'Без имени' }));
+    if (row.error) detail.append(h('p', { class: 'detail-empty', text: row.error }));
+    else if (!hasAlts) {
+      detail.append(
+        h('p', { class: 'detail-empty', text: 'В проекте нет ветвей release* — создать ветку вида release/1.0.' }),
+      );
+    }
+    appendAltLists(detail, row);
     return;
   }
   detail.replaceChildren(h('p', { class: 'detail-empty', text: 'Читаю коммиты…' }));
   const result = await api.projects.commits(row.id, row.branch.ref, row.baseRef ?? null);
   if (state.active !== row.id) return; // пользователь успел выбрать другой проект
-  renderCommits(row.branch, result);
+  renderCommits(row, result);
 }
 
-function renderCommits(branch, result) {
+/** Списки ветвей, не попавших в основную строку: другие релизы и hotfix-ветки расширений. */
+function appendAltLists(detail, row) {
+  const altRow = (branch) =>
+    h(
+      'div',
+      { class: 'alt-row' },
+      h('i', { class: `dot ${branch.state}`, title: STATE_TEXT[branch.state] }),
+      h('span', { class: 'name', text: branch.name }),
+      h('span', {
+        class: 'meta',
+        text: `${fmtDate(branch.date)} · develop +${branch.developOnly} / release +${branch.releaseOnly}`,
+      }),
+    );
+
+  if (row.extraReleases?.length) {
+    detail.append(h('h3', { text: `Другие релизные ветки (${row.extraReleases.length})` }));
+    const list = h('div', { class: 'alt-list' });
+    for (const branch of row.extraReleases) list.append(altRow(branch));
+    detail.append(list);
+  }
+
+  if (row.hotfixes?.length) {
+    detail.append(h('h3', { text: `Hotfix ветки расширений (${row.hotfixes.length})` }));
+    const list = h('div', { class: 'alt-list' });
+    for (const branch of row.hotfixes) list.append(altRow(branch));
+    detail.append(list);
+  }
+}
+
+function renderCommits(row, result) {
   const detail = el('detail');
+  const branch = row.branch;
   detail.replaceChildren();
   if (result?.error) {
     detail.append(h('h2', { text: branch.name }), h('p', { class: 'detail-empty', text: result.error }));
+    appendAltLists(detail, row);
     return;
   }
 
@@ -254,6 +291,7 @@ function renderCommits(branch, result) {
 
   section(`Есть в ${result.baseRef ?? 'develop'}, нет в ветке`, result.developOnly, 'dev');
   section(`Есть в ветке, нет в ${result.baseRef ?? 'develop'}`, result.releaseOnly, 'rel');
+  appendAltLists(detail, row);
 }
 
 /* ─────────── обновление ─────────── */

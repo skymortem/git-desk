@@ -2,6 +2,7 @@
 import {
   branchCommits,
   checkRepo,
+  classifyRelease,
   compareBranchVersion,
   fetchAll,
   latestRelease,
@@ -111,3 +112,23 @@ console.log(
 const missing = await projectReport({ ...project, id: 'p2' }, `${root}/no-such-cache.git`);
 console.log('\n=== проект без кэша');
 console.log(JSON.stringify({ error: missing.error, branch: missing.branch }));
+
+/* ─── группировка релизных ветвей и hotfix-ветки ─── */
+
+console.log('\n=== classifyRelease');
+if ('branches' in releases) {
+  const groups = classifyRelease(releases.branches);
+  console.log(
+    JSON.stringify(
+      {
+        main: groups.main?.name ?? null,
+        extras: groups.extras.map((b) => b.name),
+        hotfixes: groups.hotfixes.map((b) => b.name),
+      },
+      null,
+      2,
+    ),
+  );
+}
+console.log('в отчёте: extraReleases =', report.extraReleases.map((b) => b.name));
+console.log('в отчёте: hotfixes =', report.hotfixes.map((b) => b.name));

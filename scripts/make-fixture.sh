@@ -38,10 +38,14 @@ echo d2 > dev2.txt && git add . && git commit -qm "правка только в 
 git checkout -q -b release/1.4 develop  # ровно как develop
 git checkout -q -b release/1.5 develop  # только свои коммиты
 echo r5 > rel5.txt && git add . && git commit -qm "правка только в релизе 1.5"
+
+# hotfix-ветка расширения: release/*_cfe
+git checkout -q -b release/1.5_cfe release/1.5
+echo h1 > hotfix1.txt && git add . && git commit -qm "hotfix расширения 1.5"
 git checkout -q develop
 
 git remote add origin ../origin.git
-git push -q origin main develop release/1.0 release/1.1 release/1.2 release/1.3 release/1.4 release/1.5
+git push -q origin --all
 
 cd "$ROOT"
 git clone -q origin.git clone
