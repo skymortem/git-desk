@@ -324,13 +324,8 @@ function projectCard(project) {
   const log = h('pre', { class: 'log', hidden: 'hidden' });
 
   const name = h('input', { type: 'text', value: project.name, placeholder: 'Имя проекта', spellcheck: 'false' });
-  const url = h('input', {
-    type: 'text',
-    value: project.url,
-    placeholder: 'git@gitlab.example.com:group/project.git',
-    spellcheck: 'false',
-  });
-  const key = h('input', { type: 'text', value: project.key, placeholder: '~/.ssh/id_ed25519', spellcheck: 'false' });
+  const url = h('input', { type: 'text', value: project.url, spellcheck: 'false' });
+  const key = h('input', { type: 'text', value: project.key, spellcheck: 'false' });
 
   const persist = async () => {
     project.name = name.value.trim() || project.name;
